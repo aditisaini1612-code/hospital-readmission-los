@@ -8,10 +8,10 @@ sns.set_theme(style="whitegrid", palette="deep")
 
 
 def outcome_chart(frame: pd.DataFrame):
-    counts = frame["readmitted"].value_counts().reindex(["NO", ">30", "<30"]).fillna(0)
+    counts = frame["readmitted"].value_counts(dropna=False)
     fig, ax = plt.subplots(figsize=(6.8, 3.2))
     sns.barplot(x=counts.index, y=counts.values, ax=ax, color="#4c84c3")
-    ax.set(title="Readmission outcome counts", xlabel="Recorded outcome", ylabel="Encounters")
+    ax.set(title="Readmission outcome counts", xlabel="Source outcome label", ylabel="Encounters")
     fig.tight_layout()
     return fig
 

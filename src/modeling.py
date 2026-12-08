@@ -26,9 +26,15 @@ CATEGORICAL_COLUMNS = {
 }
 
 
-def _make_preprocessor(frame: pd.DataFrame, features: list[str], scale_numeric: bool) -> ColumnTransformer:
+def _make_preprocessor(
+    frame: pd.DataFrame,
+    features: list[str],
+    scale_numeric: bool,
+    categorical_features: list[str] | None = None,
+) -> ColumnTransformer:
     # Numeric-looking codes such as admission_type_id are labels, not quantities.
-    categorical = [name for name in features if name in CATEGORICAL_COLUMNS or not pd.api.types.is_numeric_dtype(frame[name])]
+    categorical_features = categorical_features or []
+    categorical = [name for name in features if name in CATEGORICAL_COLUMNS or name in categorical_features or not pd.api.types.is_numeric_dtype(frame[name])]
     numeric = [name for name in features if name not in categorical]
     numeric_steps = [("imputer", SimpleImputer(strategy="median"))]
     if scale_numeric:
@@ -44,12 +50,24 @@ def _make_preprocessor(frame: pd.DataFrame, features: list[str], scale_numeric: 
     ], remainder="drop")
 
 
-def train_models(frame: pd.DataFrame) -> dict:
+def train_models(
+    frame: pd.DataFrame,
+    readmit_features: list[str] | None = None,
+    los_features: list[str] | None = None,
+    categorical_features: list[str] | None = None,
+) -> dict:
     """Fit readmission and LOS models; split by patient to reduce leakage."""
-    readmit_features = available_features(frame, READMISSION_FEATURES)
-    los_features = available_features(frame, LOS_FEATURES)
-    if len(readmit_features) < 3 or len(los_features) < 3:
-        raise ValueError("The uploaded file is missing too many model input columns.")
+    excluded = {"patient_nbr", "encounter_id", "readmitted", "readmit_30d", "los_days", "time_in_hospital"}
+    candidate_features = [column for column in frame.columns if column not in excluded]
+    readmit_candidates = candidate_features + (["los_days"] if "los_days" in frame.columns else [])
+    if readmit_features is None:
+        readmit_features = available_features(frame, READMISSION_FEATURES) or readmit_candidates
+    if los_features is None:
+        los_features = available_features(frame, LOS_FEATURES) or candidate_features
+    readmit_features = [column for column in readmit_features if column in readmit_candidates]
+    los_features = [column for column in los_features if column in candidate_features]
+    if not readmit_features or not los_features:
+        raise ValueError("Select at least one feature for both models.")
 
     groups = frame["patient_nbr"].astype(str)
     splitter = GroupShuffleSplit(n_splits=1, test_size=0.2, random_state=42)
@@ -61,7 +79,7 @@ def train_models(frame: pd.DataFrame) -> dict:
         raise ValueError("The patient-separated split did not contain both readmission classes. Try a larger dataset.")
 
     readmit_model = Pipeline([
-        ("prep", _make_preprocessor(train, readmit_features, scale_numeric=True)),
+        ("prep", _make_preprocessor(train, readmit_features, scale_numeric=True, categorical_features=categorical_features)),
         ("model", LogisticRegression(max_iter=700, class_weight="balanced", solver="liblinear")),
     ])
     readmit_model.fit(train[readmit_features], train["readmit_30d"])
@@ -84,7 +102,7 @@ def train_models(frame: pd.DataFrame) -> dict:
     }
 
     los_model = Pipeline([
-        ("prep", _make_preprocessor(train, los_features, scale_numeric=False)),
+        ("prep", _make_preprocessor(train, los_features, scale_numeric=False, categorical_features=categorical_features)),
         ("model", RandomForestRegressor(
             n_estimators=100, min_samples_leaf=4, max_features=0.8,
             n_jobs=-1, random_state=42,
@@ -103,7 +121,8 @@ def train_models(frame: pd.DataFrame) -> dict:
         "features": los_features,
     }
 
-    scored_test = test[["patient_nbr", "encounter_id", "age", "readmitted", "readmit_30d", "los_days"]].copy()
+    result_columns = [column for column in ["patient_nbr", "encounter_id", "age", "readmitted", "readmit_30d", "los_days"] if column in test]
+    scored_test = test[result_columns].copy()
     scored_test["readmission_probability"] = probabilities
     scored_test["readmission_flag_50pct"] = predicted_labels
     scored_test["predicted_los_days"] = los_predictions

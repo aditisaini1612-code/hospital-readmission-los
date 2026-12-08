@@ -7,17 +7,19 @@ A local Streamlit portfolio project using Python, pandas, NumPy, scikit-learn, S
 
 ## Important limits
 
-This is an educational prototype, not a clinical tool. The public UCI dataset represents diabetes encounters from 130 U.S. hospitals during 1999–2008. Results may not transfer to a different patient group, hospital, or country. Do not upload identifiable patient data or use model results to direct care.
+This is an educational prototype, not a clinical tool. It can map columns from different hospital CSV schemas, but each upload trains a separate model on that cohort. Results may not transfer to another hospital, patient group, or future period. Do not upload identifiable patient data or use model results to direct care. On the deployed Streamlit app, uploaded CSVs are processed in the app's hosting environment; upload only data you are authorized to use and that is de-identified.
 
 The overview contains no invented sample predictions. Before data are uploaded it shows setup guidance; before model training, predictions are marked as unavailable.
 
 ## Dataset setup
 
-1. Download the UCI **Diabetes 130-US Hospitals for Years 1999–2008** dataset from <https://archive.ics.uci.edu/dataset/296/diabetes%2B130-us+hospitals+for+years+1999-2008>.
-2. Extract `diabetic_data.csv` (and keep the ID mapping file for reference).
-3. Launch the app and upload `diabetic_data.csv` from the sidebar.
+1. Prepare a historical encounter-level CSV with a numeric length-of-stay column in days and a readmission outcome that means readmission within 30 days.
+2. Upload it in the sidebar and map the patient ID (recommended), encounter ID, readmission outcome, LOS column, and positive readmission label.
+3. Review the cohort overview, then choose readmission features available by discharge, LOS features available at admission, and any numeric-coded fields that represent categories.
+4. Train and review the held-out evaluation. To get predictions for new encounters, open **Predict new encounters**, upload an unlabeled CSV, and map its columns to the features used for training.
+5. The UCI **Diabetes 130-US Hospitals for Years 1999–2008** dataset is available as an example at <https://archive.ics.uci.edu/dataset/296/diabetes%2B130-us+hospitals+for+years+1999-2008>.
 
-The expected columns include `patient_nbr`, `encounter_id`, `readmitted`, and `time_in_hospital`.
+IDs are optional for format compatibility, but without patient ID the app cannot prevent the same person's encounters from appearing in both train and test splits. Confirm feature timestamps and target definitions with the data owner.
 
 ## Run on Windows
 
@@ -29,14 +31,15 @@ The expected columns include `patient_nbr`, `encounter_id`, `readmitted`, and `t
 
 ## Model design
 
-- Readmission target: `readmitted == '<30'` becomes 1; `>30` and `NO` become 0.
-- LOS target: `time_in_hospital` (days).
+- Readmission target: the selected positive source label becomes 1; other nonmissing labels become 0.
+- LOS target: the selected numeric duration column in days.
 - Split: 80/20 GroupShuffleSplit by `patient_nbr` to keep each patient's encounters in one side.
 - Readmission baseline: prior-probability dummy model; first ML model: balanced Logistic Regression.
 - LOS baseline: training median; first ML model: Random Forest Regressor.
 - Readmission metrics: PR-AUC, ROC-AUC, precision, recall, Brier score, confusion matrix.
 - LOS metrics: MAE, RMSE, and R².
 - Preprocessing is inside scikit-learn Pipelines so imputers and encoders are fitted on training data only.
+- The feature picker defaults to familiar UCI features when present and otherwise offers the uploaded dataset's non-ID, non-target columns.
 
 ## SQL
 
@@ -59,4 +62,4 @@ src/charts.py       seaborn and Matplotlib charts
 
 ## Modeling caveats
 
-The readmission model is evaluated at discharge and uses encounter-summary information available by then. The LOS model is intended for admission-time use and therefore uses a smaller admission/prior-history feature set. The dataset does not provide rich feature timestamps; this is still a retrospective approximation. The fixed 0.50 classification cutoff is a demonstration setting, not a clinical threshold. Assess subgroup performance and calibration before making claims about utility.
+The readmission model is evaluated at discharge and uses encounter-summary information available by then. The LOS model is intended for admission-time use, so selected features must be known at admission. The dataset may not provide rich feature timestamps; results are a retrospective approximation. The fixed 0.50 classification cutoff is a demonstration setting, not a clinical threshold. Assess subgroup performance and calibration before making claims about utility.

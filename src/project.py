@@ -16,9 +16,9 @@ class HospitalRiskProject:
         self.model_dir.mkdir(parents=True, exist_ok=True)
         self.model_path = self.model_dir / "hospital_models.joblib"
 
-    def train(self, frame, dataset_signature: str):
+    def train(self, frame, dataset_signature: str, readmit_features=None, los_features=None, categorical_features=None):
         self.repository.replace_encounters(frame)
-        result = train_models(frame)
+        result = train_models(frame, readmit_features, los_features, categorical_features)
         result["dataset_signature"] = dataset_signature
         joblib.dump(result, self.model_path)
         self.repository.save_model_run(
